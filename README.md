@@ -12,7 +12,7 @@
 | :--- | :--- | :---: | :---: | :--- |
 | **SV1 (Data & Leader)** | Lê Trung Phong | `107328` | *(Cập nhật)* | Thu thập dữ liệu, EDA, làm sạch & tiền xử lý (`01_eda_preprocessing.ipynb`) |
 | **SV2 (Modeling & Eval)** | Vũ Tiến Dũng | `107320` | `zorobmt159` | Huấn luyện & so sánh 6 mô hình, Threshold Tuning (`02_modeling_evaluation.ipynb`, `src/train.py`, `models/`) |
-| **SV3 (App UI & Docs)** | *(Cập nhật)* | `108848` | *(Cập nhật)* | Giao diện Web Streamlit (`app.py`), Báo cáo & Slide (`report/`) |
+| **SV3 (App UI & Docs)** | Lục Quang Thắng | `108848` | `thangcodejava-web` | Giao diện Web Streamlit (`app.py`), Báo cáo & Slide (`report/`) |
 
 ---
 
