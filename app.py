@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+import streamlit.components.v1 as components
 from sklearn.metrics import confusion_matrix, precision_score, recall_score
 from sklearn.model_selection import train_test_split
 
@@ -26,10 +27,8 @@ st.set_page_config(
 st.markdown(
     """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Fira+Code:wght@500;700&family=Fira+Sans:wght@400;500;600;700&display=swap');
-
 html, body, [class*="css"] {
-    font-family: 'Fira Sans', sans-serif;
+    font-family: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
 }
 .block-container {
     padding-top: 2.2rem;
@@ -142,6 +141,15 @@ def load_pipeline():
 
 
 @st.cache_data
+def load_sample_scored():
+    """Đọc và chấm điểm sẵn 614 hồ sơ mẫu 1 lần duy nhất (cache tăng tốc tối đa)."""
+    df_raw = pd.read_csv(os.path.join(BASE_DIR, "data", "loan_data.csv"))
+    feat = add_loan_features(df_raw)
+    probs = load_pipeline().predict_proba(feat[NUMERIC_FEATURES + CATEGORICAL_FEATURES])[:, 1]
+    return df_raw, probs
+
+
+@st.cache_data
 def get_test_predictions():
     df = pd.read_csv(os.path.join(BASE_DIR, "data", "loan_data.csv"))
     if "Loan_ID" in df.columns:
@@ -153,6 +161,153 @@ def get_test_predictions():
     pipe = load_pipeline()
     y_prob = pipe.predict_proba(X_test)[:, 1]
     return y_test.values, y_prob
+
+
+@st.cache_data
+def get_pr_curve_data():
+    y_true_t, y_prob_t = get_test_predictions()
+    ths = np.linspace(0.30, 0.80, 21)
+    precs = [precision_score(y_true_t, (y_prob_t >= t).astype(int), zero_division=0) for t in ths]
+    recs = [recall_score(y_true_t, (y_prob_t >= t).astype(int), zero_division=0) for t in ths]
+    return ths, precs, recs
+
+
+@st.cache_data
+def get_feature_importance_df():
+    pipe = load_pipeline()
+    prep = pipe.named_steps["preprocessor"]
+    model = pipe.named_steps["model"]
+    clean_names = [n.replace("num__", "").replace("cat__", "") for n in prep.get_feature_names_out()]
+    return (
+        pd.DataFrame({"Feature": clean_names, "Importance": model.feature_importances_})
+        .sort_values("Importance", ascending=True)
+        .tail(8)
+    )
+
+
+def build_score_ring_html(prob: float, threshold: float, approved: bool) -> str:
+    """Tạo thẻ Điểm Tín dụng & Ngưỡng quyết định dạng vòng tròn SVG trực quan."""
+    score = int(round(300 + prob * 550))
+    th_score = int(round(300 + threshold * 550))
+    pct = max(0.0, min(1.0, (score - 300) / 550.0))
+    th_pct = max(0.0, min(1.0, (th_score - 300) / 550.0))
+
+    # Vòng tròn SVG chu vi r=82 -> C = 515.22
+    circumference = 515.22
+    dash_offset = circumference * (1.0 - pct)
+    th_angle_deg = th_pct * 360.0 - 90.0
+
+    main_color = "#16A34A" if approved else "#DC2626"
+    badge_bg = "#DCFCE7" if approved else "#FEE2E2"
+    badge_txt = "#166534" if approved else "#991B1B"
+    status_txt = "DUYỆT VAY" if approved else "TỪ CHỐI"
+    diff = score - th_score
+    diff_str = f"+{diff}" if diff >= 0 else f"{diff}"
+
+    return f"""
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+  * {{ box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }}
+  body {{ background: transparent; display: flex; justify-content: center; align-items: center; height: 236px; overflow: hidden; }}
+  .score-card {{
+    width: 100%;
+    height: 220px;
+    border-radius: 14px;
+    background: linear-gradient(145deg, #FFFFFF 0%, #F8FAFC 100%);
+    border: 1px solid #E2E8F0;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    padding: 0 20px;
+  }}
+  .ring-wrap {{
+    position: relative;
+    width: 190px;
+    height: 190px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }}
+  .ring-svg {{ transform: rotate(-90deg); width: 190px; height: 190px; }}
+  .center-text {{
+    position: absolute;
+    text-align: center;
+  }}
+  .score-num {{ font-size: 40px; font-weight: 800; color: #0F172A; line-height: 1; letter-spacing: -1px; }}
+  .score-lbl {{ font-size: 11px; font-weight: 600; color: #64748B; margin-top: 4px; text-transform: uppercase; letter-spacing: 0.5px; }}
+  .score-diff {{ font-size: 12px; font-weight: 700; color: {main_color}; margin-top: 3px; }}
+  .notch {{
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    top: 0; left: 0;
+    transform: rotate({th_angle_deg:.1f}deg);
+    pointer-events: none;
+  }}
+  .notch::after {{
+    content: '';
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 18px;
+    height: 5px;
+    background: #1E3A8A;
+    border: 1.5px solid #FFFFFF;
+    border-radius: 3px;
+    box-shadow: 0 2px 6px rgba(30,58,138,0.45);
+  }}
+  .info-panel {{
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 145px;
+  }}
+  .pill {{
+    display: inline-block;
+    background: {badge_bg};
+    color: {badge_txt};
+    font-size: 12px;
+    font-weight: 800;
+    padding: 5px 12px;
+    border-radius: 999px;
+    text-align: center;
+    border: 1px solid {main_color}44;
+  }}
+  .meta-row {{ font-size: 12px; color: #475569; }}
+  .meta-row b {{ color: #0F172A; font-size: 14px; }}
+</style>
+</head>
+<body>
+  <div class="score-card">
+    <div class="ring-wrap">
+      <svg class="ring-svg" viewBox="0 0 200 200">
+        <circle cx="100" cy="100" r="82" fill="none" stroke="#E2E8F0" stroke-width="14"/>
+        <circle cx="100" cy="100" r="82" fill="none" stroke="{main_color}" stroke-width="14"
+                stroke-linecap="round"
+                stroke-dasharray="{circumference}"
+                stroke-dashoffset="{dash_offset:.2f}"
+                style="transition: stroke-dashoffset 0.45s cubic-bezier(0.22,1,0.36,1);"/>
+      </svg>
+      <div class="notch" title="Vạch ngưỡng quyết định"></div>
+      <div class="center-text">
+        <div class="score-num">{score}</div>
+        <div class="score-lbl">Điểm tín dụng</div>
+        <div class="score-diff">{diff_str} so với ngưỡng</div>
+      </div>
+    </div>
+    <div class="info-panel">
+      <div class="pill">{status_txt}</div>
+      <div class="meta-row">Xác suất trả nợ<br><b>{prob*100:.1f}%</b></div>
+      <div class="meta-row">Vạch ngưỡng xanh đậm<br><b>{th_score} điểm ({threshold*100:.0f}%)</b></div>
+    </div>
+  </div>
+</body>
+</html>
+"""
 
 
 def build_score_gauge(prob: float, threshold: float) -> go.Figure:
@@ -369,7 +524,7 @@ with tab1:
                     unsafe_allow_html=True,
                 )
 
-            st.plotly_chart(build_score_gauge(prob, threshold), width="stretch")
+            components.html(build_score_ring_html(prob, threshold, approved), height=240)
 
             st.markdown(
                 f"""
@@ -407,12 +562,15 @@ with tab1:
             if reasons:
                 st.warning("**Cảnh báo rủi ro:**\n- " + "\n- ".join(reasons))
 
-def render_batch_results(df_raw: pd.DataFrame, key_prefix: str) -> None:
+def render_batch_results(df_raw: pd.DataFrame, key_prefix: str, cached_probs=None) -> None:
     """Chấm điểm hàng loạt và hiển thị bảng kết quả có tô màu nổi bật."""
     try:
         df_res = df_raw.copy()
-        feat_up = add_loan_features(df_res)
-        probs = pipeline.predict_proba(feat_up[NUMERIC_FEATURES + CATEGORICAL_FEATURES])[:, 1]
+        if cached_probs is not None:
+            probs = cached_probs
+        else:
+            feat_up = add_loan_features(df_res)
+            probs = pipeline.predict_proba(feat_up[NUMERIC_FEATURES + CATEGORICAL_FEATURES])[:, 1]
         decisions = ["Duyet" if p >= threshold else "Tu choi" for p in probs]
         df_res["Quyet_Dinh"] = decisions
         df_res["Diem_Tin_Dung"] = [int(round(300 + p * 550)) for p in probs]
@@ -447,11 +605,11 @@ def render_batch_results(df_raw: pd.DataFrame, key_prefix: str) -> None:
         df_display_src = df_ordered[display_cols]
 
         if loc == "Chỉ Từ chối":
-            df_view = df_display_src[df_display_src["Quyet_Dinh"] == "Tu choi"].head(100)
+            df_view = df_display_src[df_display_src["Quyet_Dinh"] == "Tu choi"].head(50)
         elif loc == "Chỉ Duyệt":
-            df_view = df_display_src[df_display_src["Quyet_Dinh"] == "Duyet"].head(100)
+            df_view = df_display_src[df_display_src["Quyet_Dinh"] == "Duyet"].head(50)
         else:
-            df_view = df_display_src.head(100)
+            df_view = df_display_src.head(50)
 
         def style_row(row: pd.Series) -> list[str]:
             if row["Quyet_Dinh"] == "Tu choi":
@@ -520,9 +678,9 @@ with tab2:
         if up is not None:
             render_batch_results(pd.read_csv(up), "upload")
     with sub_sample:
-        st.caption("Chạy thử trực tiếp trên bộ dữ liệu chuẩn 614 hồ sơ (`data/loan_data.csv`) theo ngưỡng đang chọn ở cột trái.")
-        df_sample = pd.read_csv(os.path.join(BASE_DIR, "data", "loan_data.csv"))
-        render_batch_results(df_sample, "sample")
+        st.caption("Chạy thử trực tiếp trên bộ dữ liệu chuẩn 614 hồ sơ (`data/loan_data.csv`) — đã cache sẵn để load tức thì.")
+        df_sample, sample_probs = load_sample_scored()
+        render_batch_results(df_sample, "sample", cached_probs=sample_probs)
 
 with tab3:
     view_mode = st.radio(
@@ -571,14 +729,7 @@ with tab3:
             st.plotly_chart(fig_m, width="stretch")
 
         with c_r:
-            prep = pipeline.named_steps["preprocessor"]
-            model = pipeline.named_steps["model"]
-            clean_names = [n.replace("num__", "").replace("cat__", "") for n in prep.get_feature_names_out()]
-            imp_df = (
-                pd.DataFrame({"Feature": clean_names, "Importance": model.feature_importances_})
-                .sort_values("Importance", ascending=True)
-                .tail(8)
-            )
+            imp_df = get_feature_importance_df()
             fig_imp = go.Figure(
                 go.Bar(x=imp_df["Importance"], y=imp_df["Feature"], orientation="h", marker_color="#1E3A8A")
             )
@@ -602,9 +753,7 @@ with tab3:
         y_true_t, y_prob_t = get_test_predictions()
         c_pr, c_cm = st.columns(2)
         with c_pr:
-            ths = np.linspace(0.30, 0.80, 21)
-            precs = [precision_score(y_true_t, (y_prob_t >= t).astype(int), zero_division=0) for t in ths]
-            recs = [recall_score(y_true_t, (y_prob_t >= t).astype(int), zero_division=0) for t in ths]
+            ths, precs, recs = get_pr_curve_data()
             fig_pr = go.Figure()
             fig_pr.add_trace(go.Scatter(x=ths, y=precs, mode="lines+markers", name="Precision (Độ chính xác)", line=dict(color="#1D4ED8", width=3)))
             fig_pr.add_trace(go.Scatter(x=ths, y=recs, mode="lines+markers", name="Recall (Độ phủ khách tốt)", line=dict(color="#16A34A", width=3)))
