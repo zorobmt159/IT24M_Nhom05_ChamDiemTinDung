@@ -321,7 +321,7 @@ def build_score_ring_html(prob: float, threshold: float, approved: bool) -> str:
       <div class="notch" title="Vạch ngưỡng quyết định"></div>
       <div class="center-text">
         <div class="score-num">{score}</div>
-        <div class="score-lbl">Điểm tín dụng</div>
+        <div class="score-lbl">Điểm quy đổi (300–850)</div>
         <div class="score-diff">{diff_str} so với ngưỡng</div>
       </div>
     </div>
@@ -381,12 +381,12 @@ def build_score_gauge(prob: float, threshold: float) -> go.Figure:
 def explain_risk(row: dict, prob: float, threshold: float) -> list[str]:
     reasons = []
     if row["Credit_History"] == 0:
-        reasons.append("Lịch sử tín dụng xấu (`Credit_History = 0` — từng có nợ xấu / trả chậm).")
+        reasons.append("Cảnh báo quy tắc: Lịch sử tín dụng bằng 0 (`Credit_History = 0`).")
     total_inc = row["ApplicantIncome"] + row["CoapplicantIncome"]
     annual_inc = total_inc * 12.0
     loan_val = row["LoanAmount"] * 1000.0
     if annual_inc > 0 and loan_val > 5.0 * annual_inc:
-        reasons.append(f"Số tiền vay ({loan_val:,.0f}) vượt quá 5 lần thu nhập năm ({annual_inc:,.0f}).")
+        reasons.append(f"Cảnh báo quy tắc: Số tiền vay ({loan_val:,.0f}) vượt quá 5 lần thu nhập năm ({annual_inc:,.0f}).")
     if prob < threshold and not reasons:
         reasons.append(f"Xác suất được duyệt ({prob * 100:.1f}%) thấp hơn ngưỡng quyết định ({threshold * 100:.0f}%).")
     return reasons
@@ -415,19 +415,19 @@ s1, s2 = st.sidebar.columns(2)
 s1.metric(
     "Precision",
     f"{prec * 100:.1f}%",
-    help="Độ chính xác khi duyệt: Trong số hồ sơ AI khuyên duyệt, có bao nhiêu % trả nợ đúng hạn. Precision cao giúp giảm Sai số Loại I (duyệt nhầm nợ xấu).",
+    help="Độ chính xác khi duyệt: Trong số hồ sơ AI khuyên duyệt, có bao nhiêu % thực sự được phê duyệt trong lịch sử. Precision cao giúp giảm Sai số Loại I (duyệt nhầm hồ sơ không đạt).",
 )
 s2.metric(
     "Recall",
     f"{rec * 100:.1f}%",
-    help="Độ phủ khách tốt: Trong toàn bộ khách hàng tốt thực tế, AI giữ lại được bao nhiêu %. Recall cao giúp giảm Sai số Loại II (từ chối nhầm khách tốt).",
+    help="Độ phủ hồ sơ đạt: Trong toàn bộ hồ sơ được phê duyệt thực tế, AI giữ lại được bao nhiêu %. Recall cao giúp giảm Sai số Loại II (từ chối nhầm hồ sơ đạt).",
 )
-st.sidebar.caption(f"Tập Test (123 hồ sơ): Duyệt nhầm nợ xấu **{fp_err}** | Bỏ sót khách tốt **{fn_err}**")
+st.sidebar.caption(f"Tập Test (123 hồ sơ): Duyệt nhầm không đạt **{fp_err}** | Bỏ sót hồ sơ đạt **{fn_err}**")
 
 if threshold <= 0.40:
     st.sidebar.info("Chính sách Nới lỏng: Dễ duyệt vay, ưu tiên Recall.")
 elif threshold >= 0.65:
-    st.sidebar.warning("Chính sách Thắt chặt: Lọc gắt nợ xấu, ưu tiên Precision.")
+    st.sidebar.warning("Chính sách Thắt chặt: Lọc gắt hồ sơ không đạt, ưu tiên Precision.")
 else:
     st.sidebar.success("Chính sách Cân bằng: Khuyến nghị mặc định.")
 
@@ -560,18 +560,18 @@ with tab1:
   <div class="kpi-item">
     <div class="kpi-label">Nợ / Thu nhập
       <span class="tip-wrap"><span class="tip-icon">?</span>
-        <span class="tip-box"><b>Loan_to_Income:</b> Tỷ lệ giữa tổng khoản vay và thu nhập tháng. Tỷ lệ càng cao thì áp lực trả nợ và rủi ro vỡ nợ càng lớn.</span>
+        <span class="tip-box"><b>Loan_to_Income:</b> Tỷ lệ giữa tổng khoản vay và thu nhập tháng. Tỷ lệ càng cao thì áp lực trả nợ càng lớn, làm giảm khả năng được duyệt.</span>
       </span>
     </div>
     <div class="kpi-val">{feat_df['Loan_to_Income'].iloc[0]:.1f}x</div>
   </div>
   <div class="kpi-item">
-    <div class="kpi-label">Trả góp (EMI)
+    <div class="kpi-label">Gốc ước tính (EMI)
       <span class="tip-wrap"><span class="tip-icon">?</span>
-        <span class="tip-box"><b>EMI:</b> Số tiền gốc ước tính phải trả đều mỗi tháng (= Khoản vay / Kỳ hạn). Dùng để kiểm tra khả năng chi trả hàng tháng.</span>
+        <span class="tip-box"><b>EMI ước tính:</b> Khoản gốc chia đều mỗi tháng (= Khoản vay / Kỳ hạn, chưa tính lãi suất). Dùng để ước lượng áp lực chi trả hàng tháng.</span>
       </span>
     </div>
-    <div class="kpi-val">${feat_df['EMI'].iloc[0]:,.0f}</div>
+    <div class="kpi-val">{feat_df['EMI'].iloc[0]:,.0f}</div>
   </div>
 </div>
 """,
@@ -698,7 +698,7 @@ with tab2:
         if up is not None:
             render_batch_results(pd.read_csv(up), "upload")
     with sub_sample:
-        st.caption("Chạy thử trực tiếp trên bộ dữ liệu chuẩn 614 hồ sơ (`data/loan_data.csv`) — đã cache sẵn để load tức thì.")
+        st.caption("Demo tính năng chấm hàng loạt trên toàn bộ 614 hồ sơ gốc (`data/loan_data.csv`). Lưu ý: độ chính xác mô hình được đánh giá riêng trên 123 hồ sơ Test.")
         df_sample, sample_probs = load_sample_scored()
         render_batch_results(df_sample, "sample", cached_probs=sample_probs)
 
@@ -796,14 +796,14 @@ with tab3:
             cm = confusion_matrix(y_true_t, y_pred_t)
             tn, fp, fn, tp = cm.ravel()
             z_text = [
-                [f"Đúng: {tn}<br>(Từ chối nợ xấu)", f"Loại I (FP): {fp}<br>(Duyệt nhầm nợ xấu)"],
-                [f"Loại II (FN): {fn}<br>(Từ chối khách tốt)", f"Đúng: {tp}<br>(Duyệt khách tốt)"],
+                [f"Đúng: {tn}<br>(Từ chối hồ sơ N)", f"Loại I (FP): {fp}<br>(Duyệt nhầm hồ sơ N)"],
+                [f"Loại II (FN): {fn}<br>(Từ chối hồ sơ Y)", f"Đúng: {tp}<br>(Duyệt hồ sơ Y)"],
             ]
             fig_cm = go.Figure(
                 data=go.Heatmap(
                     z=cm,
                     x=["Dự đoán: Từ chối (0)", "Dự đoán: Duyệt (1)"],
-                    y=["Thực tế: Nợ xấu (0)", "Thực tế: Khách tốt (1)"],
+                    y=["Thực tế: Không đạt (N)", "Thực tế: Được duyệt (Y)"],
                     text=z_text,
                     texttemplate="%{text}",
                     colorscale=[[0, "#EFF6FF"], [1, "#1D4ED8"]],
