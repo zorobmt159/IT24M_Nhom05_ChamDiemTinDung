@@ -137,7 +137,33 @@ html, body, [class*="css"] {
 
 @st.cache_resource
 def load_pipeline():
-    return joblib.load(os.path.join(BASE_DIR, "models", "best_pipeline.joblib"))
+    model_path = os.path.join(BASE_DIR, "models", "best_pipeline.joblib")
+    try:
+        return joblib.load(model_path)
+    except Exception:
+        # Fallback: tự train lại nhanh (<0.5s) nếu khác phiên bản scikit-learn trên Cloud
+        from sklearn.compose import ColumnTransformer
+        from sklearn.ensemble import ExtraTreesClassifier
+        from sklearn.impute import SimpleImputer
+        from sklearn.pipeline import Pipeline
+        from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
+        df = pd.read_csv(os.path.join(BASE_DIR, "data", "loan_data.csv"))
+        if "Loan_ID" in df.columns:
+            df = df.drop(columns=["Loan_ID"])
+        df = df.dropna(subset=["Loan_Status"]).copy()
+        y = df["Loan_Status"].map({"Y": 1, "N": 0, 1: 1, 0: 0}).astype(int)
+        X = add_loan_features(df.drop(columns=["Loan_Status"]))[NUMERIC_FEATURES + CATEGORICAL_FEATURES]
+        X_train, _, y_train, _ = train_test_split(X, y, test_size=0.2, random_state=42, stratify=y)
+        prep = ColumnTransformer(
+            [
+                ("num", Pipeline([("imputer", SimpleImputer(strategy="median")), ("scaler", StandardScaler())]), NUMERIC_FEATURES),
+                ("cat", Pipeline([("imputer", SimpleImputer(strategy="most_frequent")), ("onehot", OneHotEncoder(handle_unknown="ignore", sparse_output=False))]), CATEGORICAL_FEATURES),
+            ]
+        )
+        pipe = Pipeline([("preprocessor", prep), ("model", ExtraTreesClassifier(n_estimators=200, max_depth=6, random_state=42))])
+        pipe.fit(X_train, y_train)
+        return pipe
 
 
 @st.cache_data
