@@ -301,7 +301,7 @@ def build_score_ring_html(prob: float, threshold: float, approved: bool) -> str:
     </div>
     <div class="info-panel">
       <div class="pill">{status_txt}</div>
-      <div class="meta-row">Xác suất trả nợ<br><b>{prob*100:.1f}%</b></div>
+      <div class="meta-row">Xác suất được duyệt<br><b>{prob*100:.1f}%</b></div>
       <div class="meta-row">Vạch ngưỡng xanh đậm<br><b>{th_score} điểm ({threshold*100:.0f}%)</b></div>
     </div>
   </div>
@@ -362,18 +362,9 @@ def explain_risk(row: dict, prob: float, threshold: float) -> list[str]:
     if annual_inc > 0 and loan_val > 5.0 * annual_inc:
         reasons.append(f"Số tiền vay ({loan_val:,.0f}) vượt quá 5 lần thu nhập năm ({annual_inc:,.0f}).")
     if prob < threshold and not reasons:
-        reasons.append(f"Xác suất trả nợ ({prob * 100:.1f}%) thấp hơn ngưỡng an toàn ngân hàng ({threshold * 100:.0f}%).")
+        reasons.append(f"Xác suất được duyệt ({prob * 100:.1f}%) thấp hơn ngưỡng quyết định ({threshold * 100:.0f}%).")
     return reasons
 
-
-THRESHOLD_STATS = {
-    0.30: (0.7925, 0.9882, 22, 1),
-    0.40: (0.8235, 0.9882, 18, 1),
-    0.50: (0.8317, 0.9882, 17, 1),
-    0.60: (0.8333, 0.9412, 16, 5),
-    0.70: (0.8810, 0.8706, 10, 11),
-    0.80: (0.9355, 0.3412, 2, 56),
-}
 
 pipeline = load_pipeline()
 
@@ -386,10 +377,13 @@ threshold = st.sidebar.slider(
     max_value=0.80,
     value=0.50,
     step=0.05,
-    help="Ngưỡng xác suất tối thiểu để duyệt vay. Tăng ngưỡng giúp giảm nợ xấu (Precision tăng) nhưng dễ bỏ sót khách tốt (Recall giảm).",
+    help="Ngưỡng xác suất tối thiểu để duyệt vay. Tăng ngưỡng giúp giảm duyệt nhầm hồ sơ rủi ro (Precision tăng) nhưng dễ bỏ sót hồ sơ tốt (Recall giảm).",
 )
-closest = min(THRESHOLD_STATS.keys(), key=lambda k: abs(k - threshold))
-prec, rec, fp_err, fn_err = THRESHOLD_STATS[closest]
+y_true_sb, y_prob_sb = get_test_predictions()
+y_pred_sb = (y_prob_sb >= threshold).astype(int)
+prec = precision_score(y_true_sb, y_pred_sb, zero_division=0)
+rec = recall_score(y_true_sb, y_pred_sb, zero_division=0)
+_, fp_err, fn_err, _ = confusion_matrix(y_true_sb, y_pred_sb).ravel()
 
 s1, s2 = st.sidebar.columns(2)
 s1.metric(
@@ -574,7 +568,7 @@ def render_batch_results(df_raw: pd.DataFrame, key_prefix: str, cached_probs=Non
         decisions = ["Duyet" if p >= threshold else "Tu choi" for p in probs]
         df_res["Quyet_Dinh"] = decisions
         df_res["Diem_Tin_Dung"] = [int(round(300 + p * 550)) for p in probs]
-        df_res["Xac_Suat_Tra_No (%)"] = (probs * 100).round(1)
+        df_res["Xac_Suat_Duyet (%)"] = (probs * 100).round(1)
 
         m1, m2, m3, m4 = st.columns(4)
         n_ok = sum(1 for d in decisions if d == "Duyet")
@@ -590,14 +584,14 @@ def render_batch_results(df_raw: pd.DataFrame, key_prefix: str, cached_probs=Non
         )
 
         # Đưa các cột kết quả quan trọng lên đầu bảng để dễ nhìn
-        priority_cols = [c for c in ["Loan_ID", "Quyet_Dinh", "Diem_Tin_Dung", "Xac_Suat_Tra_No (%)", "Credit_History", "ApplicantIncome", "LoanAmount"] if c in df_res.columns]
+        priority_cols = [c for c in ["Loan_ID", "Quyet_Dinh", "Diem_Tin_Dung", "Xac_Suat_Duyet (%)", "Credit_History", "ApplicantIncome", "LoanAmount"] if c in df_res.columns]
         other_cols = [c for c in df_res.columns if c not in priority_cols]
         df_ordered = df_res[priority_cols + other_cols]
 
         # Chỉ hiển thị các cột cốt lõi trên màn hình để vừa khít 100% chiều ngang (không bị cắt cột)
         display_cols = [
             c for c in [
-                "Loan_ID", "Quyet_Dinh", "Diem_Tin_Dung", "Xac_Suat_Tra_No (%)",
+                "Loan_ID", "Quyet_Dinh", "Diem_Tin_Dung", "Xac_Suat_Duyet (%)",
                 "Credit_History", "ApplicantIncome", "CoapplicantIncome", "LoanAmount",
                 "Loan_Amount_Term", "Property_Area"
             ] if c in df_ordered.columns
@@ -642,7 +636,7 @@ def render_batch_results(df_raw: pd.DataFrame, key_prefix: str, cached_probs=Non
                 return "background-color: #DCFCE7; color: #166534; font-weight: 600;"
             return ""
 
-        fmt = {"Xac_Suat_Tra_No (%)": "{:.1f}%"}
+        fmt = {"Xac_Suat_Duyet (%)": "{:.1f}%"}
         for int_col in ["Credit_History", "ApplicantIncome", "CoapplicantIncome", "LoanAmount", "Loan_Amount_Term"]:
             if int_col in df_view.columns:
                 fmt[int_col] = "{:,.0f}"
@@ -652,7 +646,7 @@ def render_batch_results(df_raw: pd.DataFrame, key_prefix: str, cached_probs=Non
             .apply(style_row, axis=1)
             .map(style_decision, subset=["Quyet_Dinh"])
             .map(style_score, subset=["Diem_Tin_Dung"])
-            .map(style_prob, subset=["Xac_Suat_Tra_No (%)"])
+            .map(style_prob, subset=["Xac_Suat_Duyet (%)"])
             .format(fmt, na_rep="—")
         )
         if "Credit_History" in df_view.columns:
