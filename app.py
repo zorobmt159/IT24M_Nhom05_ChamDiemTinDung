@@ -733,33 +733,45 @@ with tab3:
 
         c_l, c_r = st.columns(2)
         with c_l:
+            st.markdown(
+                '<span style="font-size:0.85rem;font-weight:600;color:#0F172A;">So sánh ROC-AUC &amp; F1-Score '
+                '<span class="tip-wrap"><span class="tip-icon">?</span>'
+                '<span class="tip-box"><b>ROC-AUC:</b> Điểm đo khả năng phân biệt 2 nhóm Duyệt/Từ chối (gần 1.0 càng tốt). <b>F1-Score:</b> Trung bình điều hòa giữa Precision và Recall tại ngưỡng 0.50.</span>'
+                '</span></span>',
+                unsafe_allow_html=True,
+            )
             fig_m = go.Figure()
             fig_m.add_trace(go.Bar(name="ROC-AUC", x=comparison["Mô hình"], y=comparison["ROC_AUC"], marker_color="#1D4ED8"))
             fig_m.add_trace(go.Bar(name="F1-Score", x=comparison["Mô hình"], y=comparison["F1"], marker_color="#16A34A"))
             fig_m.update_layout(
-                title="So sánh ROC-AUC & F1",
                 barmode="group",
-                height=290,
+                height=275,
                 paper_bgcolor="rgba(0,0,0,0)",
                 plot_bgcolor="rgba(0,0,0,0)",
                 font=dict(color="#0F172A", size=11),
                 yaxis=dict(range=[0.7, 1.0]),
-                margin=dict(l=20, r=20, t=40, b=30),
+                margin=dict(l=20, r=20, t=20, b=30),
             )
             st.plotly_chart(fig_m, width="stretch")
 
         with c_r:
+            st.markdown(
+                '<span style="font-size:0.85rem;font-weight:600;color:#0F172A;">Top 8 Đặc trưng Quan trọng (Feature Importance) '
+                '<span class="tip-wrap"><span class="tip-icon">?</span>'
+                '<span class="tip-box"><b>Feature Importance:</b> Bảng xếp hạng mức độ đóng góp của từng thông tin vào quyết định của ExtraTrees. Credit_History đứng số 1.</span>'
+                '</span></span>',
+                unsafe_allow_html=True,
+            )
             imp_df = get_feature_importance_df()
             fig_imp = go.Figure(
                 go.Bar(x=imp_df["Importance"], y=imp_df["Feature"], orientation="h", marker_color="#1E3A8A")
             )
             fig_imp.update_layout(
-                title="Top 8 Đặc trưng Quan trọng",
-                height=290,
+                height=275,
                 paper_bgcolor="rgba(0,0,0,0)",
                 plot_bgcolor="rgba(0,0,0,0)",
                 font=dict(color="#0F172A", size=11),
-                margin=dict(l=20, r=20, t=40, b=30),
+                margin=dict(l=20, r=20, t=20, b=30),
             )
             st.plotly_chart(fig_imp, width="stretch")
     else:
